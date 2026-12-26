@@ -1,5 +1,15 @@
+# langchain-community
+# langchain-groq
+# chromadb
+# sentence-transformers
+# langchain-text_splitters
+
+
+langgraph
+langchain-core
 langchain-community
 langchain-groq
+langchain-text-splitters
 chromadb
 sentence-transformers
-langchain-text_splitters
+python-dotenv

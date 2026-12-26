@@ -1,8 +1,16 @@
+# *.env
+# .env
+# chroma_db
+# chroma_db/*
+# myvenv
+# myvenv/*
+# .history
+# .history
+
 *.env
 .env
-chroma_db
-chroma_db/*
-myvenv
-myvenv/*
-.history
-.history
+.venv/
+chroma_db/
+myvectorstore/
+__pycache__/
+.history/

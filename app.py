@@ -1,5 +1,5 @@
 from typing import TypedDict, List
-from langgraph.graph import START, END
+from langgraph.graph import StateGraph, END
 
 from langchain_groq import ChatGroq
 from langchain_core.documents import Document
@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-llm = ChatGroq(model="")
+llm = ChatGroq(model="openai/gpt-oss-20b")
 
 raw_docs = [
     Document(
@@ -61,7 +61,11 @@ splitter = RecursiveCharacterTextSplitter(chunk_size=300, chunk_overlap=50)
 
 docs = splitter.split_documents(raw_docs)
 
-embedding = HuggingFaceBgeEmbeddings(model_name="")
+embedding = HuggingFaceBgeEmbeddings(
+    model_name="BAAI/bge-small-en-v1.5",
+    model_kwargs={"device": "cpu"},
+    encode_kwargs={"normalize_embeddings": True}
+)
 
 vectorstore = Chroma.from_documents(
     docs,
@@ -98,7 +102,7 @@ def rewrite_query(state: AgentState):
         "question": state['question']
     }).content
     print("\n-------------")
-    print("Rewritten Query: ",rewrite_query)
+    print("Rewritten Query: ",rewritten)
     return{'rewritten_question': rewritten}
 
 # Retrieval agent
@@ -121,7 +125,7 @@ def grade_documents(state: AgentState):
         """
         You are a strict relevance evaluator.
 
-        Determine of the retrieved context is sufficient to answer the question.
+        Determine if the retrieved context is sufficient to answer the question.
 
         Question: {question}
         Context: {context}
@@ -136,9 +140,12 @@ def grade_documents(state: AgentState):
         "context": context
     })
 
+    verdict = (result.content or "").strip().lower()
+    relevance = "relevant" if verdict.startswith("relevant") else "irrelevant"
+
     print("\n-------------")
-    print("Relevance result: ", result)
-    return {'relevance': result}
+    print("Relevance result: ", relevance)
+    return {'relevance': relevance}
 
 # Answer Generation agent
 def generate(state: AgentState):
@@ -161,3 +168,57 @@ def generate(state: AgentState):
         "question": state['question']
     }).content
     return {'generation': answer}
+
+# Decision Logic
+
+def decide(state: AgentState):
+    relevance = str(state.get("relevance", "")).strip().lower()
+    if relevance == "relevant":
+        return "generate"
+    if state.get("retry_count", 0) >= 2:
+        return "generate"
+    return "rewrite"
+
+
+# Retry Tracker
+def retry_tracker(state: AgentState):
+    return{"retry_count": state['retry_count'] + 1}
+
+# Agentic RAG Workflow
+
+graph = StateGraph(AgentState)
+
+graph.add_node("rewrite", rewrite_query)
+graph.add_node("retrieve", retrieve)
+graph.add_node("grade", grade_documents)
+graph.add_node("generate", generate)
+graph.add_node("retry", retry_tracker)
+
+graph.set_entry_point("rewrite")
+graph.add_edge("rewrite", "retrieve")
+graph.add_edge("retrieve", "grade")
+
+graph.add_conditional_edges(
+    "grade",
+    decide,
+    {
+        "rewrite": "retry",
+        "generate": "generate"
+    }
+)
+
+graph.add_edge("retry", "rewrite")
+graph.add_edge("generate", END)
+
+app = graph.compile()
+# print(app)
+
+# Sample query
+
+result = app.invoke({
+    "question": "what is langchain? and why is it useful?",
+    "retry_count": 0
+})
+
+print("\n-------------")
+print("Final Result: ", result['generation'])
